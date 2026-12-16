@@ -22,6 +22,9 @@ export const metadata: Metadata = {
   },
   twitter: { card: "summary" },
   robots: { index: true, follow: true },
+  verification: {
+    google: "JTMJkz2VMS0N6rhYjHpKWMBkINF0LHEnG5LjDQqi4F0",
+  },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
