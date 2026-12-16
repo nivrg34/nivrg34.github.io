@@ -1,5 +1,8 @@
 import Link from "next/link";
-import { ToolCategoryIcon } from "@/components/tool-category-icon";
+import {
+  getToolCategoryBadgeClassName,
+  ToolCategoryIcon,
+} from "@/components/tool-category-icon";
 import type { Tool } from "@/lib/tools";
 
 export function ToolCard({ tool }: { tool: Tool }) {
@@ -12,8 +15,12 @@ export function ToolCard({ tool }: { tool: Tool }) {
         <ToolCategoryIcon
           category={tool.category}
           className="h-11 w-11 rounded-xl"
+          toolSlug={tool.slug}
         />
-        <span className="rounded-full bg-panel-soft px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.1em] text-ink-soft">
+        <span
+          className={`theme-category-badge rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.1em] ${getToolCategoryBadgeClassName(tool.category)}`}
+          data-category={tool.category}
+        >
           {tool.category}
         </span>
       </div>
