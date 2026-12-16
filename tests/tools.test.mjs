@@ -36,3 +36,22 @@ test("tool metadata uses a unique extensionless canonical URL", () => {
   assert.equal(metadata.alternates.canonical, "/tools/pdf-merge");
   assert.equal(metadata.openGraph.url, "/tools/pdf-merge");
 });
+
+test("GitHub Pages tool metadata uses trailing-slash canonical URLs", () => {
+  const tool = tools.find((entry) => entry.slug === "pdf-merge");
+  assert.ok(tool);
+  const previousValue = process.env.GITHUB_PAGES;
+  process.env.GITHUB_PAGES = "true";
+
+  try {
+    const metadata = getToolMetadata(tool);
+    assert.equal(metadata.alternates.canonical, "/tools/pdf-merge/");
+    assert.equal(metadata.openGraph.url, "/tools/pdf-merge/");
+  } finally {
+    if (previousValue === undefined) {
+      delete process.env.GITHUB_PAGES;
+    } else {
+      process.env.GITHUB_PAGES = previousValue;
+    }
+  }
+});
