@@ -44,7 +44,7 @@ export function ToolsDirectory({ tools }: { tools: readonly Tool[] }) {
     .filter((tool): tool is Tool => tool !== undefined);
   const searchedTools = filterToolsByQuery(tools, query);
   const suggestions = query.trim() ? searchedTools.slice(0, 6) : [];
-  const showSuggestions = isSearchFocused && suggestions.length > 0;
+  const showSuggestions = isSearchFocused && Boolean(query.trim());
   const filteredTools =
     activeCategory === "All"
       ? searchedTools
@@ -61,6 +61,12 @@ export function ToolsDirectory({ tools }: { tools: readonly Tool[] }) {
     setActiveCategory("All");
     setActiveSuggestionIndex(-1);
     setIsSearchFocused(false);
+    window.requestAnimationFrame(() => {
+      document.getElementById("tool-grid")?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
   }
 
   return (
@@ -135,10 +141,14 @@ export function ToolsDirectory({ tools }: { tools: readonly Tool[] }) {
                   setActiveSuggestionIndex((index) => Math.max(index - 1, 0));
                 } else if (
                   event.key === "Enter" &&
-                  activeSuggestionIndex >= 0
+                  suggestions.length > 0
                 ) {
                   event.preventDefault();
-                  chooseSuggestion(suggestions[activeSuggestionIndex]);
+                  chooseSuggestion(
+                    suggestions[
+                      activeSuggestionIndex >= 0 ? activeSuggestionIndex : 0
+                    ],
+                  );
                 } else if (event.key === "Escape") {
                   setIsSearchFocused(false);
                   setActiveSuggestionIndex(-1);
@@ -150,35 +160,45 @@ export function ToolsDirectory({ tools }: { tools: readonly Tool[] }) {
               value={query}
             />
             {showSuggestions ? (
-              <ul
-                className="absolute left-0 right-0 top-full z-50 mt-2 max-h-80 overflow-y-auto rounded-card border border-line bg-panel p-1.5 text-left shadow-xl"
-                id={`${searchId}-suggestions`}
-                role="listbox"
-              >
-                {suggestions.map((tool, index) => (
-                  <li
-                    aria-selected={index === activeSuggestionIndex}
-                    className={`flex min-h-touch cursor-pointer items-center justify-between gap-3 rounded-control px-3 py-2 text-sm ${
-                      index === activeSuggestionIndex
-                        ? "bg-accent-soft text-accent-link"
-                        : "text-ink-muted hover:bg-panel-soft hover:text-ink"
-                    }`}
-                    id={`${searchId}-suggestion-${tool.slug}`}
-                    key={tool.slug}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onMouseEnter={() => setActiveSuggestionIndex(index)}
-                    onClick={() => chooseSuggestion(tool)}
-                    role="option"
-                  >
-                    <span className="min-w-0 truncate font-medium">
-                      {tool.name}
-                    </span>
-                    <span className="shrink-0 text-xs text-ink-soft">
-                      {tool.category}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              suggestions.length ? (
+                <ul
+                  className="absolute left-0 right-0 top-full z-50 mt-2 max-h-80 overflow-y-auto rounded-card border border-line bg-panel p-1.5 text-left shadow-xl"
+                  id={`${searchId}-suggestions`}
+                  role="listbox"
+                >
+                  {suggestions.map((tool, index) => (
+                    <li
+                      aria-selected={index === activeSuggestionIndex}
+                      className={`flex min-h-touch cursor-pointer items-center justify-between gap-3 rounded-control px-3 py-2 text-sm ${
+                        index === activeSuggestionIndex
+                          ? "bg-accent-soft text-accent-link"
+                          : "text-ink-muted hover:bg-panel-soft hover:text-ink"
+                      }`}
+                      id={`${searchId}-suggestion-${tool.slug}`}
+                      key={tool.slug}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseEnter={() => setActiveSuggestionIndex(index)}
+                      onClick={() => chooseSuggestion(tool)}
+                      role="option"
+                    >
+                      <span className="min-w-0 truncate font-medium">
+                        {tool.name}
+                      </span>
+                      <span className="shrink-0 text-xs text-ink-soft">
+                        {tool.category}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p
+                  className="absolute left-0 right-0 top-full z-50 mt-2 rounded-card border border-line bg-panel px-4 py-3 text-sm text-ink-muted shadow-xl"
+                  id={`${searchId}-suggestions`}
+                  role="status"
+                >
+                  No tools match “{query.trim()}”.
+                </p>
+              )
             ) : null}
           </label>
 
@@ -287,7 +307,7 @@ export function ToolsDirectory({ tools }: { tools: readonly Tool[] }) {
           })}
         </div>
 
-        <div className="mt-6" id="tool-grid">
+        <div className="mt-6 scroll-mt-32" id="tool-grid">
           {filteredTools.length === 0 ? (
             <div className="rounded-card border border-dashed border-line bg-panel/70 px-6 py-12 text-center">
               <p className="text-base font-semibold text-ink">

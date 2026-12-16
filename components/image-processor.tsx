@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type SetStateAction,
+} from "react";
 import Image from "next/image";
 import {
   CalculatorPanel,
@@ -189,6 +196,8 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
   );
   const { format, quality, maxWidth, maxHeight, passportSize, focalX, focalY } =
     settings;
+  const [sourcePreviewUrl, setSourcePreviewUrl] = useState<string | null>(null);
+  const [sourcePreviewError, setSourcePreviewError] = useState(false);
   const [processed, setProcessed] = useState<ProcessedImage | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState("");
@@ -197,12 +206,18 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
   const workerRef = useRef<Worker | null>(null);
   const requestIdRef = useRef(0);
   const processedUrlRef = useRef<string | null>(null);
+  const sourcePreviewUrlRef = useRef<string | null>(null);
+  const previewTimerRef = useRef<number | null>(null);
+  const previewImageRef = useRef<() => void>(() => {});
 
   useEffect(
     () => () => {
       workerRef.current?.terminate();
       if (processedUrlRef.current) {
         URL.revokeObjectURL(processedUrlRef.current);
+      }
+      if (sourcePreviewUrlRef.current) {
+        URL.revokeObjectURL(sourcePreviewUrlRef.current);
       }
     },
     [],
@@ -216,17 +231,47 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
     setProcessed(null);
   }
 
+  function clearSourcePreview() {
+    if (sourcePreviewUrlRef.current) {
+      URL.revokeObjectURL(sourcePreviewUrlRef.current);
+      sourcePreviewUrlRef.current = null;
+    }
+    setSourcePreviewUrl(null);
+  }
+
   function selectFile(nextFile: File) {
     requestIdRef.current += 1;
     workerRef.current?.terminate();
     workerRef.current = null;
     clearProcessed();
+    clearSourcePreview();
     setFile(nextFile);
     const validationError = getImageFileError(nextFile);
     setSelectionError(validationError ?? "");
+    setSourcePreviewError(false);
+    if (!validationError) {
+      const url = URL.createObjectURL(nextFile);
+      sourcePreviewUrlRef.current = url;
+      setSourcePreviewUrl(url);
+    }
     setIsProcessing(false);
     setError(validationError ?? "");
     setStatus("");
+  }
+
+  function updateSettings(update: SetStateAction<ImageSettings>) {
+    requestIdRef.current += 1;
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    setSettings(update);
+    clearProcessed();
+    setIsProcessing(false);
+    setError(selectionError);
+    setStatus(
+      file && !selectionError
+        ? "Preview will update automatically as you adjust settings."
+        : "",
+    );
   }
 
   function handleWorkerMessage(event: MessageEvent<unknown>) {
@@ -250,7 +295,7 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
     processedUrlRef.current = url;
     setProcessed({ ...event.data, url });
     setError("");
-    setStatus("Image processed. Compare the sizes and download the result.");
+    setStatus("Preview updated. Review the result and download it when ready.");
   }
 
   function getWorker(): Worker {
@@ -280,8 +325,11 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
     return worker;
   }
 
-  function processImage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function processImage() {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
     if (!file || selectionError) {
       setError(selectionError || "Choose an image before processing.");
       return;
@@ -291,7 +339,7 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
     clearProcessed();
     setIsProcessing(true);
     setError("");
-    setStatus("Processing in a background worker...");
+    setStatus("Updating preview in your browser...");
 
     const passportPreset = passportSizes.find(
       (preset) => preset.value === passportSize,
@@ -321,6 +369,30 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
     }
   }
 
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    processImage();
+  }
+
+  useEffect(() => {
+    previewImageRef.current = processImage;
+  });
+
+  useEffect(() => {
+    if (!file || selectionError) return;
+
+    const timer = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      previewImageRef.current();
+    }, 180);
+    previewTimerRef.current = timer;
+
+    return () => {
+      window.clearTimeout(timer);
+      if (previewTimerRef.current === timer) previewTimerRef.current = null;
+    };
+  }, [file, mode, selectionError, settings]);
+
   function cancelProcessing() {
     requestIdRef.current += 1;
     workerRef.current?.terminate();
@@ -340,17 +412,19 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
   const selectedPassportSize = passportSizes.find(
     (preset) => preset.value === passportSize,
   );
+  const liveCropSize = selectedPassportSize ?? passportSizes[0];
 
   return (
     <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
       <CalculatorPanel>
-        <form className="space-y-5" onSubmit={processImage}>
+        <form className="space-y-5" onSubmit={handleSubmit}>
           <div>
             <h2 className="font-semibold text-slate-950">Choose an image</h2>
             <p className="mt-1 text-sm leading-6 text-slate-500">
               Files stay on this device and are processed in your browser.
               Maximum file size: {MAX_OPERATION_SIZE_LABEL}; images over 64
-              megapixels are rejected to protect browser memory.
+              megapixels are rejected to protect browser memory. The preview
+              updates automatically after upload and as you change settings.
             </p>
           </div>
           <FileDropBox
@@ -375,7 +449,7 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
                   min={1}
                   onChange={(event) => {
                     const maxWidth = event.currentTarget.value;
-                    setSettings((current) => ({ ...current, maxWidth }));
+                    updateSettings((current) => ({ ...current, maxWidth }));
                   }}
                   required
                   type="number"
@@ -390,7 +464,7 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
                   min={1}
                   onChange={(event) => {
                     const maxHeight = event.currentTarget.value;
-                    setSettings((current) => ({ ...current, maxHeight }));
+                    updateSettings((current) => ({ ...current, maxHeight }));
                   }}
                   required
                   type="number"
@@ -406,7 +480,7 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
                 id="passport-size"
                 label="Photo size"
                 onChange={(passportSize) =>
-                  setSettings((current) => ({ ...current, passportSize }))
+                  updateSettings((current) => ({ ...current, passportSize }))
                 }
                 options={passportSizes}
                 value={passportSize}
@@ -423,7 +497,7 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
                   min={0}
                   onChange={(event) => {
                     const focalX = Number(event.currentTarget.value);
-                    setSettings((current) => ({ ...current, focalX }));
+                    updateSettings((current) => ({ ...current, focalX }));
                   }}
                   type="range"
                   value={focalX}
@@ -437,7 +511,7 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
                   min={0}
                   onChange={(event) => {
                     const focalY = Number(event.currentTarget.value);
-                    setSettings((current) => ({ ...current, focalY }));
+                    updateSettings((current) => ({ ...current, focalY }));
                   }}
                   type="range"
                   value={focalY}
@@ -451,7 +525,7 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
               id="image-format"
               label="Output format"
               onChange={(format) =>
-                setSettings((current) => ({ ...current, format }))
+                updateSettings((current) => ({ ...current, format }))
               }
               options={
                 mode === "compress"
@@ -471,7 +545,7 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
                 min={10}
                 onChange={(event) => {
                   const quality = Number(event.currentTarget.value);
-                  setSettings((current) => ({ ...current, quality }));
+                  updateSettings((current) => ({ ...current, quality }));
                 }}
                 type="range"
                 value={quality}
@@ -501,7 +575,7 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
             </div>
           ) : null}
           <Button disabled={!file || Boolean(selectionError) || isProcessing} type="submit">
-            {isProcessing ? "Processing..." : pageTitle}
+            {isProcessing ? "Updating preview..." : "Preview changes now"}
           </Button>
         </form>
       </CalculatorPanel>
@@ -519,53 +593,122 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
         description={
           processed
             ? `${processed.outputWidth} x ${processed.outputHeight} px, ${processed.outputFormat.replace("image/", "").toUpperCase()}`
-            : "The processed image and before/after file sizes will appear here."
+            : "Review the original and your updated preview before downloading."
         }
         emptyState={
           mode === "passport" && selectedPassportSize
-            ? `Output size: ${selectedPassportSize.width} x ${selectedPassportSize.height} pixels. Select a photo to create the crop.`
-            : "Select an image and configure the output options to begin."
+            ? `Output size: ${selectedPassportSize.width} x ${selectedPassportSize.height} pixels. Upload a photo to see the crop preview.`
+            : "Upload an image to preview it here."
         }
-        title={processed ? "Processed image" : "Your result"}
+        title={processed ? "Image preview" : file ? "Preview your image" : "Your result"}
       >
-        {processed && file ? (
+        {file ? (
           <div className="space-y-4">
-            <Image
-              alt={`${pageTitle} result`}
-              className="mx-auto max-h-80 max-w-full rounded-lg border border-slate-200 object-contain"
-              height={processed.outputHeight}
-              unoptimized
-              src={processed.url}
-              width={processed.outputWidth}
-            />
-            <dl className="divide-y divide-slate-100 rounded-xl border border-slate-100 px-4">
-              <div className="flex justify-between gap-4 py-3 text-sm">
-                <dt className="text-slate-500">Before</dt>
-                <dd className="font-medium text-slate-800">
-                  {formatFileSize(file.size)}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-4 py-3 text-sm">
-                <dt className="text-slate-500">After</dt>
-                <dd className="font-medium text-slate-800">
-                  {formatFileSize(processed.blob.size)}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-4 py-3 text-sm">
-                <dt className="text-slate-500">Dimensions</dt>
-                <dd className="font-medium text-slate-800">
-                  {processed.sourceWidth} x {processed.sourceHeight} to{" "}
-                  {processed.outputWidth} x {processed.outputHeight} px
-                </dd>
-              </div>
-            </dl>
-            <a
-              className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
-              download={`${file.name.replace(/\.[^.]+$/, "")}.${outputExtension(processed.outputFormat)}`}
-              href={processed.url}
-            >
-              Download {outputExtension(processed.outputFormat).toUpperCase()}
-            </a>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <figure>
+                <figcaption className="mb-2 text-sm font-semibold text-slate-800">
+                  Original
+                </figcaption>
+                <div className="relative h-72 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                  {sourcePreviewUrl && !sourcePreviewError ? (
+                    <Image
+                      alt={`Original preview of ${file.name}`}
+                      className="object-contain"
+                      fill
+                      onError={() => {
+                        if (sourcePreviewUrlRef.current === sourcePreviewUrl) {
+                          setSourcePreviewError(true);
+                        }
+                      }}
+                      sizes="(max-width: 640px) 100vw, 40vw"
+                      src={sourcePreviewUrl}
+                      unoptimized
+                    />
+                  ) : (
+                    <p className="flex h-full items-center justify-center px-4 text-center text-sm text-slate-500">
+                      This image could not be previewed in your browser.
+                    </p>
+                  )}
+                </div>
+              </figure>
+              {processed ? (
+                <figure>
+                  <figcaption className="mb-2 text-sm font-semibold text-slate-800">
+                    Preview
+                  </figcaption>
+                  <div className="relative h-72 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                    <Image
+                      alt={`${pageTitle} preview`}
+                      className="object-contain"
+                      fill
+                      sizes="(max-width: 640px) 100vw, 40vw"
+                      src={processed.url}
+                      unoptimized
+                    />
+                  </div>
+                </figure>
+              ) : mode === "passport" &&
+                sourcePreviewUrl &&
+                !sourcePreviewError ? (
+                <figure>
+                  <figcaption className="mb-2 text-sm font-semibold text-slate-800">
+                    Live crop
+                  </figcaption>
+                  <div
+                    className="relative mx-auto h-72 max-w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+                    style={{
+                      width: `min(100%, ${Math.round((288 * liveCropSize.width) / liveCropSize.height)}px)`,
+                    }}
+                  >
+                    <Image
+                      alt="Live passport crop preview"
+                      className="object-cover"
+                      fill
+                      sizes="(max-width: 640px) 100vw, 40vw"
+                      src={sourcePreviewUrl}
+                      style={{ objectPosition: `${focalX}% ${focalY}%` }}
+                      unoptimized
+                    />
+                  </div>
+                </figure>
+              ) : (
+                <div className="flex min-h-72 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 text-center text-sm leading-6 text-slate-500">
+                  The preview will update automatically after you change settings.
+                </div>
+              )}
+            </div>
+            {processed ? (
+              <>
+                <dl className="divide-y divide-slate-100 rounded-xl border border-slate-100 px-4">
+                  <div className="flex justify-between gap-4 py-3 text-sm">
+                    <dt className="text-slate-500">Before</dt>
+                    <dd className="font-medium text-slate-800">
+                      {formatFileSize(file.size)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-4 py-3 text-sm">
+                    <dt className="text-slate-500">After</dt>
+                    <dd className="font-medium text-slate-800">
+                      {formatFileSize(processed.blob.size)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-4 py-3 text-sm">
+                    <dt className="text-slate-500">Dimensions</dt>
+                    <dd className="font-medium text-slate-800">
+                      {processed.sourceWidth} x {processed.sourceHeight} to{" "}
+                      {processed.outputWidth} x {processed.outputHeight} px
+                    </dd>
+                  </div>
+                </dl>
+                <a
+                  className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                  download={`${file.name.replace(/\.[^.]+$/, "")}.${outputExtension(processed.outputFormat)}`}
+                  href={processed.url}
+                >
+                  Download {outputExtension(processed.outputFormat).toUpperCase()}
+                </a>
+              </>
+            ) : null}
           </div>
         ) : null}
       </ResultCard>
