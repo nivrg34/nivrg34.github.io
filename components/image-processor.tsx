@@ -21,9 +21,23 @@ import {
   getOperationSizeError,
   MAX_OPERATION_SIZE_LABEL,
 } from "@/lib/file-limits";
+import { analyzePortrait, type DetectedFace } from "@/lib/portrait-ai";
+import { getAutoCropSettings } from "@/lib/portrait-crop";
 
-export type ImageToolMode = "compress" | "resize" | "convert" | "passport";
+export type ImageToolMode =
+  | "compress"
+  | "resize"
+  | "convert"
+  | "passport"
+  | "background";
 type OutputFormat = "image/jpeg" | "image/png" | "image/webp";
+type BackgroundChoice =
+  | "transparent"
+  | "white"
+  | "light-gray"
+  | "blue"
+  | "custom-color"
+  | "image";
 type PassportSize =
   | "nepal-35x45"
   | "35x45"
@@ -179,6 +193,17 @@ function isRotation(value: unknown): value is Rotation {
   return value === 0 || value === 90 || value === 180 || value === 270;
 }
 
+function isBackgroundChoice(value: string): value is BackgroundChoice {
+  return (
+    value === "transparent" ||
+    value === "white" ||
+    value === "light-gray" ||
+    value === "blue" ||
+    value === "custom-color" ||
+    value === "image"
+  );
+}
+
 function rotatePhoto(rotation: Rotation, direction: "left" | "right"): Rotation {
   if (direction === "right") {
     switch (rotation) {
@@ -243,10 +268,16 @@ function isImageSettings(value: unknown): value is ImageSettings {
 }
 
 export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
+  const usesBackgroundRemoval = mode === "passport" || mode === "background";
   const [file, setFile] = useState<File | null>(null);
   const initialSettings = useMemo<ImageSettings>(
     () => ({
-      format: mode === "passport" ? "image/jpeg" : "image/webp",
+      format:
+        mode === "passport"
+          ? "image/jpeg"
+          : mode === "background"
+            ? "image/png"
+            : "image/webp",
       quality: 85,
       maxWidth: "1600",
       maxHeight: "1600",
@@ -277,24 +308,50 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
   const [sourcePreviewError, setSourcePreviewError] = useState(false);
   const [processed, setProcessed] = useState<ProcessedImage | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [metricsConsent, setMetricsConsent] = useState(false);
+  const [maskBlob, setMaskBlob] = useState<Blob | null>(null);
+  const [detectedFaces, setDetectedFaces] = useState<DetectedFace[]>([]);
+  const [selectedFaceIndex, setSelectedFaceIndex] = useState(0);
+  const [sourceDimensions, setSourceDimensions] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
+  const [analysisError, setAnalysisError] = useState("");
+  const [analysisNotice, setAnalysisNotice] = useState("");
   const [error, setError] = useState("");
   const [selectionError, setSelectionError] = useState("");
   const [status, setStatus] = useState("");
+  const [backgroundChoice, setBackgroundChoice] = useState<BackgroundChoice>(
+    mode === "background" ? "transparent" : "white",
+  );
+  const [customBackgroundColor, setCustomBackgroundColor] = useState("#ffffff");
+  const [backgroundFile, setBackgroundFile] = useState<File | null>(null);
+  const [backgroundFileError, setBackgroundFileError] = useState("");
+  const [backgroundPreviewUrl, setBackgroundPreviewUrl] = useState<
+    string | null
+  >(null);
   const workerRef = useRef<Worker | null>(null);
   const requestIdRef = useRef(0);
+  const analysisIdRef = useRef(0);
   const processedUrlRef = useRef<string | null>(null);
   const sourcePreviewUrlRef = useRef<string | null>(null);
+  const backgroundPreviewUrlRef = useRef<string | null>(null);
   const previewTimerRef = useRef<number | null>(null);
   const previewImageRef = useRef<() => void>(() => {});
 
   useEffect(
     () => () => {
+      analysisIdRef.current += 1;
       workerRef.current?.terminate();
       if (processedUrlRef.current) {
         URL.revokeObjectURL(processedUrlRef.current);
       }
       if (sourcePreviewUrlRef.current) {
         URL.revokeObjectURL(sourcePreviewUrlRef.current);
+      }
+      if (backgroundPreviewUrlRef.current) {
+        URL.revokeObjectURL(backgroundPreviewUrlRef.current);
       }
     },
     [],
@@ -316,12 +373,149 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
     setSourcePreviewUrl(null);
   }
 
-  function selectFile(nextFile: File) {
+  function selectBackgroundFile(nextFile: File | null) {
+    if (backgroundPreviewUrlRef.current) {
+      URL.revokeObjectURL(backgroundPreviewUrlRef.current);
+      backgroundPreviewUrlRef.current = null;
+    }
+    if (nextFile) {
+      const url = URL.createObjectURL(nextFile);
+      backgroundPreviewUrlRef.current = url;
+      setBackgroundPreviewUrl(url);
+    } else {
+      setBackgroundPreviewUrl(null);
+    }
+    setBackgroundFile(nextFile);
+    setBackgroundFileError(
+      nextFile ? (getImageFileError(nextFile) ?? "") : "",
+    );
+    clearProcessed();
+    setError("");
+  }
+
+  async function analyzeSelectedFile(
+    target: File,
+    consentGiven = metricsConsent,
+  ) {
+    if (!consentGiven) {
+      setStatus("Consent is required before portrait AI can run.");
+      return;
+    }
+
+    const analysisId = ++analysisIdRef.current;
+    setIsAnalyzing(true);
+    setMaskBlob(null);
+    setDetectedFaces([]);
+    setSelectedFaceIndex(0);
+    setSourceDimensions(null);
+    setAnalysisError("");
+    setAnalysisNotice("");
+    setError("");
+    setStatus(
+      "Loading the AI models and analyzing this image on your device. The first run may take a little longer.",
+    );
+
+    try {
+      const analysis = await analyzePortrait(
+        target,
+        mode === "passport",
+        consentGiven,
+      );
+      if (analysisId !== analysisIdRef.current) return;
+
+      setMaskBlob(analysis.maskBlob);
+      setDetectedFaces(analysis.faces);
+      setSourceDimensions({
+        width: analysis.sourceWidth,
+        height: analysis.sourceHeight,
+      });
+
+      if (mode === "passport" && analysis.faces.length > 0) {
+        const preset =
+          passportSizes.find((entry) => entry.value === settings.passportSize) ??
+          passportSizes[1];
+        const autoCrop = getAutoCropSettings(
+          analysis.sourceWidth,
+          analysis.sourceHeight,
+          preset.width / preset.height,
+          analysis.faces[0],
+        );
+        setSettings((current) => ({
+          ...current,
+          ...autoCrop,
+          rotation: 0,
+        }));
+      }
+
+      setAnalysisError(
+        analysis.maskError
+          ? `Background removal failed: ${analysis.maskError}`
+          : "",
+      );
+      setAnalysisNotice("");
+      if (mode === "passport") {
+        if (analysis.faceError) {
+          setAnalysisNotice(`Face detection failed: ${analysis.faceError}`);
+        } else if (analysis.faces.length === 0) {
+          setAnalysisNotice("No face detected; adjust the crop manually.");
+        } else {
+          setAnalysisNotice(
+            `${analysis.faces.length} face${analysis.faces.length === 1 ? "" : "s"} found. The largest face is selected for auto-fit.`,
+          );
+        }
+      }
+      setStatus(analysis.maskBlob ? "Background mask ready." : "");
+    } catch (caught) {
+      if (analysisId !== analysisIdRef.current) return;
+      setAnalysisError(
+        caught instanceof Error
+          ? `Image analysis failed: ${caught.message}`
+          : "Image analysis failed for an unknown reason.",
+      );
+      setStatus("");
+    } finally {
+      if (analysisId === analysisIdRef.current) setIsAnalyzing(false);
+    }
+  }
+
+  function updateMetricsConsent(consented: boolean) {
+    setMetricsConsent(consented);
+    if (consented) {
+      if (file && !selectionError && usesBackgroundRemoval) {
+        void analyzeSelectedFile(file, true);
+      }
+      return;
+    }
+
+    analysisIdRef.current += 1;
     requestIdRef.current += 1;
     workerRef.current?.terminate();
     workerRef.current = null;
     clearProcessed();
+    setMaskBlob(null);
+    setDetectedFaces([]);
+    setSourceDimensions(null);
+    setIsAnalyzing(false);
+    setIsProcessing(false);
+    setAnalysisError("");
+    setAnalysisNotice("");
+    setError("");
+    setStatus("Portrait AI is off. Your selected image has not been analyzed.");
+  }
+
+  function selectFile(nextFile: File) {
+    requestIdRef.current += 1;
+    analysisIdRef.current += 1;
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    clearProcessed();
     clearSourcePreview();
+    setMaskBlob(null);
+    setDetectedFaces([]);
+    setSourceDimensions(null);
+    setIsAnalyzing(false);
+    setAnalysisError("");
+    setAnalysisNotice("");
     setFile(nextFile);
     const validationError = getImageFileError(nextFile);
     setSelectionError(validationError ?? "");
@@ -334,6 +528,13 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
     setIsProcessing(false);
     setError(validationError ?? "");
     setStatus("");
+    if (!validationError && usesBackgroundRemoval) {
+      if (metricsConsent) {
+        void analyzeSelectedFile(nextFile);
+      } else {
+        setStatus("Give consent below to run portrait AI on this image.");
+      }
+    }
   }
 
   function updateSettings(update: SetStateAction<ImageSettings>) {
@@ -411,6 +612,37 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
       setError(selectionError || "Choose an image before processing.");
       return;
     }
+    if (usesBackgroundRemoval && !metricsConsent) {
+      setError("Give consent below before running portrait AI.");
+      return;
+    }
+    if (usesBackgroundRemoval && !maskBlob) {
+      setError(
+        analysisError ||
+          "Background analysis is not ready. Wait for it to finish or choose another image.",
+      );
+      return;
+    }
+    if (usesBackgroundRemoval && backgroundChoice === "image") {
+      if (!backgroundFile) {
+        setError("Choose a background image before processing.");
+        return;
+      }
+      if (backgroundFileError) {
+        setError(backgroundFileError);
+        return;
+      }
+    }
+    if (
+      usesBackgroundRemoval &&
+      format === "image/jpeg" &&
+      backgroundChoice === "transparent"
+    ) {
+      setError(
+        "Choose a solid background or select PNG to keep the background transparent.",
+      );
+      return;
+    }
     const id = requestIdRef.current + 1;
     requestIdRef.current = id;
     clearProcessed();
@@ -421,6 +653,16 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
     const passportPreset = passportSizes.find(
       (preset) => preset.value === passportSize,
     );
+    const backgroundColor =
+      backgroundChoice === "white"
+        ? "#ffffff"
+        : backgroundChoice === "light-gray"
+          ? "#e5e7eb"
+          : backgroundChoice === "blue"
+            ? "#9cc9ff"
+            : backgroundChoice === "custom-color"
+              ? customBackgroundColor
+              : "transparent";
     try {
       getWorker().postMessage({
         id,
@@ -436,6 +678,15 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
         focalY,
         zoom,
         rotation,
+        ...(usesBackgroundRemoval && maskBlob ? { maskBlob } : {}),
+        ...(usesBackgroundRemoval
+          ? {
+              backgroundColor,
+              ...(backgroundChoice === "image" && backgroundFile
+                ? { backgroundBlob: backgroundFile }
+                : {}),
+            }
+          : {}),
       });
     } catch (caught) {
       setIsProcessing(false);
@@ -458,7 +709,21 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
   });
 
   useEffect(() => {
-    if (!file || selectionError) return;
+    if (
+      !file ||
+      selectionError ||
+      isAnalyzing ||
+      (usesBackgroundRemoval && !metricsConsent) ||
+      (usesBackgroundRemoval && !maskBlob) ||
+      (usesBackgroundRemoval &&
+        backgroundChoice === "image" &&
+        (!backgroundFile || Boolean(backgroundFileError))) ||
+      (usesBackgroundRemoval &&
+        format === "image/jpeg" &&
+        backgroundChoice === "transparent")
+    ) {
+      return;
+    }
 
     const timer = window.setTimeout(() => {
       previewTimerRef.current = null;
@@ -470,7 +735,77 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
       window.clearTimeout(timer);
       if (previewTimerRef.current === timer) previewTimerRef.current = null;
     };
-  }, [file, mode, selectionError, settings]);
+  }, [
+    backgroundChoice,
+    backgroundFile,
+    backgroundFileError,
+    customBackgroundColor,
+    file,
+    format,
+    isAnalyzing,
+    metricsConsent,
+    maskBlob,
+    mode,
+    selectionError,
+    settings,
+    usesBackgroundRemoval,
+  ]);
+
+  function choosePassportSize(nextSize: PassportSize) {
+    const preset = passportSizes.find((entry) => entry.value === nextSize);
+    const face = detectedFaces[selectedFaceIndex];
+    if (!preset || !face || !sourceDimensions) {
+      updateSettings((current) => ({ ...current, passportSize: nextSize }));
+      return;
+    }
+
+    const autoCrop = getAutoCropSettings(
+      sourceDimensions.width,
+      sourceDimensions.height,
+      preset.width / preset.height,
+      face,
+    );
+    updateSettings((current) => ({
+      ...current,
+      passportSize: nextSize,
+      ...autoCrop,
+      rotation: 0,
+    }));
+  }
+
+  function chooseDetectedFace(index: number) {
+    const face = detectedFaces[index];
+    const preset = passportSizes.find(
+      (entry) => entry.value === passportSize,
+    );
+    if (!face || !preset || !sourceDimensions) return;
+
+    const autoCrop = getAutoCropSettings(
+      sourceDimensions.width,
+      sourceDimensions.height,
+      preset.width / preset.height,
+      face,
+    );
+    setSelectedFaceIndex(index);
+    setAnalysisNotice(
+      `Face ${index + 1} selected for auto-fit. Adjust the crop manually if needed.`,
+    );
+    updateSettings((current) => ({
+      ...current,
+      ...autoCrop,
+      rotation: 0,
+    }));
+  }
+
+  function rerunPortraitAnalysis() {
+    if (!file || !metricsConsent) return;
+    requestIdRef.current += 1;
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    clearProcessed();
+    setIsProcessing(false);
+    void analyzeSelectedFile(file);
+  }
 
   function cancelProcessing() {
     requestIdRef.current += 1;
@@ -487,7 +822,9 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
         ? "Resize image"
         : mode === "convert"
           ? "Convert image format"
-          : "Passport-size crop";
+          : mode === "background"
+            ? "Remove image background"
+            : "Passport-size crop";
   const selectedPassportSize = passportSizes.find(
     (preset) => preset.value === passportSize,
   );
@@ -504,6 +841,8 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
               Maximum file size: {MAX_OPERATION_SIZE_LABEL}; images over 64
               megapixels are rejected to protect browser memory. The preview
               updates automatically after upload and as you change settings.
+              Portrait analysis downloads its model files when needed, but your
+              selected images stay on this device.
             </p>
           </div>
           <FileDropBox
@@ -516,6 +855,51 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
               Selected: <span className="font-medium">{file.name}</span> (
               {formatFileSize(file.size)})
             </p>
+          ) : null}
+
+          {usesBackgroundRemoval ? (
+            <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <label className="flex items-start gap-3 text-sm font-medium leading-6 text-slate-800">
+                <input
+                  checked={metricsConsent}
+                  className="mt-1 accent-indigo-600"
+                  onChange={(event) =>
+                    updateMetricsConsent(event.currentTarget.checked)
+                  }
+                  type="checkbox"
+                />
+                <span>
+                  I consent to MediaPipe sending Google usage and performance
+                  metrics when portrait AI runs.
+                </span>
+              </label>
+              <p className="text-sm leading-6 text-slate-600">
+                Your photo is analyzed on this device and is not sent to Google.
+                Without consent, face detection and background removal stay
+                off.{" "}
+                <a
+                  className="font-medium text-indigo-700 underline"
+                  href="https://policies.google.com/privacy"
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  Google Privacy Policy
+                </a>
+              </p>
+            </div>
+          ) : null}
+
+          {usesBackgroundRemoval && isAnalyzing ? (
+            <div className="space-y-2" aria-live="polite">
+              <p className="text-sm text-slate-600">
+                Finding the subject and preparing the background mask locally.
+                The first run may take a little longer while model files load.
+              </p>
+              <progress
+                aria-label="Portrait analysis progress"
+                className="h-2 w-full accent-indigo-600"
+              />
+            </div>
           ) : null}
 
           {mode === "resize" ? (
@@ -558,18 +942,35 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
               <CalculatorSelect
                 id="passport-size"
                 label="Photo size"
-                onChange={(passportSize) =>
-                  updateSettings((current) => ({ ...current, passportSize }))
-                }
+                onChange={choosePassportSize}
                 options={passportSizes}
                 value={passportSize}
               />
               <p className="text-sm leading-6 text-slate-500">
-                Drag the crop sliders, zoom, and rotate to frame the photo.
-                Pixel sizes assume 300 pixels per inch for printing. Face
-                detection is not performed; check the issuing authority&apos;s
-                photo rules.
+                Face detection selects the largest detected face by default;
+                choose another face if needed. Adjust the crop, zoom, and
+                rotation manually. Pixel sizes assume 300 pixels per inch for
+                printing. Confirm requirements with the issuing authority.
               </p>
+              {detectedFaces.length > 0 ? (
+                <CalculatorSelect
+                  id="passport-face"
+                  label="Face to fit"
+                  onChange={(value) => chooseDetectedFace(Number(value))}
+                  options={detectedFaces.map((face, index) => ({
+                    value: String(index),
+                    label: `Face ${index + 1}${index === 0 ? " (largest)" : ""}`,
+                  }))}
+                  value={String(selectedFaceIndex)}
+                />
+              ) : null}
+              <Button
+                disabled={!file || isAnalyzing || !metricsConsent}
+                onClick={rerunPortraitAnalysis}
+                variant="secondary"
+              >
+                {isAnalyzing ? "Analyzing..." : "Find faces and auto-fit again"}
+              </Button>
               <div className="flex flex-wrap gap-2">
                 <Button
                   onClick={() =>
@@ -657,21 +1058,120 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
             </div>
           ) : null}
 
-          {mode !== "passport" ? (
-            <CalculatorSelect
-              id="image-format"
-              label="Output format"
-              onChange={(format) =>
-                updateSettings((current) => ({ ...current, format }))
-              }
-              options={
-                mode === "compress"
-                  ? formatOptions.filter((option) => option.value !== "image/png")
-                  : formatOptions
-              }
-              value={format}
-            />
+          {usesBackgroundRemoval ? (
+            <div className="space-y-4 rounded-xl border border-slate-200 p-4">
+              {mode === "background" ? (
+                <Button
+                  disabled={!file || isAnalyzing}
+                  onClick={rerunPortraitAnalysis}
+                  variant="secondary"
+                >
+                  {isAnalyzing ? "Analyzing..." : "Retry background analysis"}
+                </Button>
+              ) : null}
+              <label className="block text-sm font-medium text-slate-700">
+                Replacement background
+                <select
+                  className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    if (isBackgroundChoice(value)) setBackgroundChoice(value);
+                    clearProcessed();
+                    setError("");
+                  }}
+                  value={backgroundChoice}
+                >
+                  <option value="transparent">Transparent</option>
+                  <option value="white">White</option>
+                  <option value="light-gray">Light gray</option>
+                  <option value="blue">Light blue</option>
+                  <option value="custom-color">Choose a color</option>
+                  <option value="image">Use my background image</option>
+                </select>
+              </label>
+              {backgroundChoice === "custom-color" ? (
+                <label className="flex items-center gap-3 text-sm font-medium text-slate-700">
+                  Background color
+                  <input
+                    aria-label="Custom background color"
+                    className="h-10 w-14 rounded border border-slate-300"
+                    onChange={(event) =>
+                      setCustomBackgroundColor(event.currentTarget.value)
+                    }
+                    type="color"
+                    value={customBackgroundColor}
+                  />
+                </label>
+              ) : null}
+              {backgroundChoice === "image" ? (
+                <div className="space-y-2">
+                  <label className="block text-sm font-medium text-slate-700">
+                    Choose a background image
+                    <input
+                      accept="image/*"
+                      className="mt-2 block w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-2 file:font-semibold file:text-indigo-700 hover:file:bg-indigo-100"
+                      onChange={(event) => {
+                        const nextFile = event.currentTarget.files?.[0] ?? null;
+                        selectBackgroundFile(nextFile);
+                      }}
+                      type="file"
+                    />
+                  </label>
+                  {backgroundFile ? (
+                    <p className="truncate text-sm text-slate-600">
+                      Background: {backgroundFile.name}
+                    </p>
+                  ) : (
+                    <p className="text-sm text-slate-500">
+                      Choose a photo to use behind the detected subject.
+                    </p>
+                  )}
+                  {backgroundFileError ? (
+                    <p className="text-sm text-red-700" role="alert">
+                      {backgroundFileError}
+                    </p>
+                  ) : null}
+                  {backgroundPreviewUrl && !backgroundFileError ? (
+                    <Image
+                      alt="Selected replacement background"
+                      className="max-h-40 w-full rounded-lg border border-slate-200 object-contain"
+                      height={160}
+                      src={backgroundPreviewUrl}
+                      unoptimized
+                      width={320}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
+              <p className="text-sm leading-6 text-slate-500">
+                Subject detection runs in your browser. Download as PNG to
+                preserve a transparent background; JPEG requires a solid or
+                image background. The model works best on clear photos of
+                people; review the edges before downloading.
+              </p>
+              {format === "image/jpeg" &&
+              backgroundChoice === "transparent" ? (
+                <p className="text-sm text-amber-800" role="status">
+                  Select PNG to keep transparency or choose a replacement
+                  background for JPEG.
+                </p>
+              ) : null}
+            </div>
           ) : null}
+
+          <CalculatorSelect
+            id="image-format"
+            label="Output format"
+            onChange={(format) =>
+              updateSettings((current) => ({ ...current, format }))
+            }
+            options={
+              mode === "compress"
+                ? formatOptions.filter((option) => option.value !== "image/png")
+                : formatOptions
+            }
+            value={format}
+          />
 
           {format !== "image/png" ? (
             <label className="block text-sm font-medium text-slate-700">
@@ -690,6 +1190,24 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
             </label>
           ) : null}
 
+          {analysisError ? (
+            <p
+              aria-live="polite"
+              className="text-sm text-red-700"
+              role="alert"
+            >
+              {analysisError}
+            </p>
+          ) : null}
+          {analysisNotice ? (
+            <p
+              aria-live="polite"
+              className="text-sm text-slate-600"
+              role="status"
+            >
+              {analysisNotice}
+            </p>
+          ) : null}
           {error ? (
             <p aria-live="polite" className="text-sm text-red-700" role="alert">
               {error}
@@ -711,8 +1229,24 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
               </Button>
             </div>
           ) : null}
-          <Button disabled={!file || Boolean(selectionError) || isProcessing} type="submit">
-            {isProcessing ? "Updating preview..." : "Preview changes now"}
+          <Button
+            disabled={
+              !file ||
+              Boolean(selectionError) ||
+              isProcessing ||
+              isAnalyzing ||
+              (usesBackgroundRemoval && !metricsConsent) ||
+              (usesBackgroundRemoval && !maskBlob)
+            }
+            type="submit"
+          >
+            {isProcessing
+              ? "Updating preview..."
+              : mode === "background"
+                ? "Remove background"
+                : mode === "passport"
+                  ? "Create passport photo"
+                  : "Preview changes now"}
           </Button>
         </form>
       </CalculatorPanel>
@@ -737,7 +1271,17 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
             ? `Output size: ${selectedPassportSize.width} x ${selectedPassportSize.height} pixels. Upload a photo to see the crop preview.`
             : "Upload an image to preview it here."
         }
-        title={processed ? "Image preview" : file ? "Preview your image" : "Your result"}
+        title={
+          processed
+            ? mode === "background"
+              ? "Background removed"
+              : "Image preview"
+            : file
+              ? mode === "background"
+                ? "Preview the removed background"
+                : "Preview your image"
+              : "Your result"
+        }
       >
         {file ? (
           <div className="space-y-4">
@@ -773,7 +1317,15 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
                   <figcaption className="mb-2 text-sm font-semibold text-slate-800">
                     Preview
                   </figcaption>
-                  <div className="relative h-72 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                  <div
+                    className="relative h-72 overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+                    style={{
+                      backgroundImage:
+                        "linear-gradient(45deg, #cbd5e1 25%, transparent 25%), linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #cbd5e1 75%), linear-gradient(-45deg, transparent 75%, #cbd5e1 75%)",
+                      backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0",
+                      backgroundSize: "16px 16px",
+                    }}
+                  >
                     <Image
                       alt={`${pageTitle} preview`}
                       className="object-contain"

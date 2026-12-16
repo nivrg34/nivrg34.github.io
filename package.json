@@ -9,6 +9,7 @@
     "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "1.4.0",
     "@zxing/browser": "^0.2.1",
     "docx": "^9.17.0",
     "docx-preview": "^0.4.1",

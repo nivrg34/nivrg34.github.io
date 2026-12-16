@@ -98,7 +98,14 @@ export const tools = [
     slug: "passport-photo-cropper",
     category: "Images",
     description:
-      "Crop passport photos to Nepal, international, US/Canada, China, or Brazil sizes, with zoom and rotation controls.",
+      "Detect and auto-fit a selected face, remove the photo background, and crop passport photos to popular sizes.",
+  },
+  {
+    name: "Background Remover",
+    slug: "background-remover",
+    category: "Images",
+    description:
+      "Remove a person's photo background locally and replace it with transparency, a color, or your own background image.",
   },
   {
     name: "PDF Merger",

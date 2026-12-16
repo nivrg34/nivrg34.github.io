@@ -35,6 +35,8 @@ async function processImage(request) {
   }
 
   let bitmap;
+  let maskBitmap;
+  let backgroundBitmap;
   let canvas;
   try {
     bitmap = await globalThis.createImageBitmap(request.file);
@@ -46,6 +48,32 @@ async function processImage(request) {
       sourceWidth * sourceHeight > MAX_SOURCE_PIXELS
     ) {
       throw new Error("Images must be no larger than 64 megapixels.");
+    }
+
+    if (request.maskBlob !== undefined) {
+      if (
+        !(request.maskBlob instanceof Blob) ||
+        request.maskBlob.size === 0 ||
+        !["passport", "background"].includes(request.operation)
+      ) {
+        throw new Error("The background-removal mask is invalid.");
+      }
+      maskBitmap = await globalThis.createImageBitmap(request.maskBlob);
+    }
+    if (request.backgroundBlob !== undefined) {
+      if (!(request.backgroundBlob instanceof Blob) || request.backgroundBlob.size === 0) {
+        throw new Error("Choose a non-empty background image.");
+      }
+      backgroundBitmap = await globalThis.createImageBitmap(
+        request.backgroundBlob,
+      );
+      if (
+        backgroundBitmap.width < 1 ||
+        backgroundBitmap.height < 1 ||
+        backgroundBitmap.width * backgroundBitmap.height > MAX_SOURCE_PIXELS
+      ) {
+        throw new Error("Background images must be no larger than 64 megapixels.");
+      }
     }
 
     let crop = {
@@ -98,41 +126,51 @@ async function processImage(request) {
 
     canvas = new globalThis.OffscreenCanvas(outputWidth, outputHeight);
     const context = canvas.getContext("2d", {
-      alpha: request.format !== "image/jpeg",
+      alpha: request.format !== "image/jpeg" || Boolean(maskBitmap),
     });
     if (!context) {
       throw new Error("The browser could not create an image processing canvas.");
     }
     if (request.format === "image/jpeg") {
-      context.fillStyle = "#ffffff";
-      context.fillRect(0, 0, outputWidth, outputHeight);
-    }
-    context.save();
-    try {
-      if (rotation === 90) {
-        context.translate(outputWidth, 0);
-        context.rotate(Math.PI / 2);
-      } else if (rotation === 180) {
-        context.translate(outputWidth, outputHeight);
-        context.rotate(Math.PI);
-      } else if (rotation === 270) {
-        context.translate(0, outputHeight);
-        context.rotate(-Math.PI / 2);
+      if (!maskBitmap) {
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, outputWidth, outputHeight);
       }
-      const swapped = rotation === 90 || rotation === 270;
-      context.drawImage(
-        bitmap,
-        crop.x,
-        crop.y,
-        crop.width,
-        crop.height,
-        0,
-        0,
-        swapped ? outputHeight : outputWidth,
-        swapped ? outputWidth : outputHeight,
-      );
-    } finally {
-      context.restore();
+    }
+
+    drawCrop(context, bitmap, crop, outputWidth, outputHeight, rotation);
+    if (maskBitmap) {
+      const backgroundColor = readBackgroundColor(request.backgroundColor);
+      if (
+        request.format === "image/jpeg" &&
+        backgroundColor === "transparent" &&
+        !backgroundBitmap
+      ) {
+        throw new Error(
+          "Choose a solid background or select PNG to keep the background transparent.",
+        );
+      }
+
+      const maskCrop = {
+        x: (crop.x * maskBitmap.width) / sourceWidth,
+        y: (crop.y * maskBitmap.height) / sourceHeight,
+        width: (crop.width * maskBitmap.width) / sourceWidth,
+        height: (crop.height * maskBitmap.height) / sourceHeight,
+      };
+      context.globalCompositeOperation = "destination-in";
+      drawCrop(context, maskBitmap, maskCrop, outputWidth, outputHeight, rotation);
+      context.globalCompositeOperation = "destination-over";
+      if (backgroundBitmap) {
+        drawCoverImage(context, backgroundBitmap, outputWidth, outputHeight);
+      }
+      if (backgroundColor !== "transparent") {
+        context.fillStyle = backgroundColor;
+        context.fillRect(0, 0, outputWidth, outputHeight);
+      } else if (request.format === "image/jpeg") {
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, outputWidth, outputHeight);
+      }
+      context.globalCompositeOperation = "source-over";
     }
 
     const options = { type: request.format };
@@ -160,11 +198,73 @@ async function processImage(request) {
     };
   } finally {
     bitmap?.close();
+    maskBitmap?.close();
+    backgroundBitmap?.close();
     if (canvas) {
       canvas.width = 0;
       canvas.height = 0;
     }
   }
+}
+
+function drawCrop(context, bitmap, crop, outputWidth, outputHeight, rotation) {
+  context.save();
+  try {
+    if (rotation === 90) {
+      context.translate(outputWidth, 0);
+      context.rotate(Math.PI / 2);
+    } else if (rotation === 180) {
+      context.translate(outputWidth, outputHeight);
+      context.rotate(Math.PI);
+    } else if (rotation === 270) {
+      context.translate(0, outputHeight);
+      context.rotate(-Math.PI / 2);
+    }
+    const swapped = rotation === 90 || rotation === 270;
+    context.drawImage(
+      bitmap,
+      crop.x,
+      crop.y,
+      crop.width,
+      crop.height,
+      0,
+      0,
+      swapped ? outputHeight : outputWidth,
+      swapped ? outputWidth : outputHeight,
+    );
+  } finally {
+    context.restore();
+  }
+}
+
+function drawCoverImage(context, bitmap, outputWidth, outputHeight) {
+  const scale = Math.max(
+    outputWidth / bitmap.width,
+    outputHeight / bitmap.height,
+  );
+  const cropWidth = outputWidth / scale;
+  const cropHeight = outputHeight / scale;
+  context.drawImage(
+    bitmap,
+    (bitmap.width - cropWidth) / 2,
+    (bitmap.height - cropHeight) / 2,
+    cropWidth,
+    cropHeight,
+    0,
+    0,
+    outputWidth,
+    outputHeight,
+  );
+}
+
+function readBackgroundColor(value) {
+  if (value === undefined || value === null || value === "transparent") {
+    return "transparent";
+  }
+  if (typeof value === "string" && /^#[\da-f]{6}$/i.test(value)) {
+    return value;
+  }
+  throw new Error("Choose a valid background color.");
 }
 
 function getCropRect(

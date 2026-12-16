@@ -20,13 +20,23 @@ export default function PassportPhotoCropperPage() {
         {
           question: "How can I adjust the crop?",
           answer:
-            "Use the horizontal and vertical sliders to position the crop, zoom from 100% to 300%, and rotate left or right. Use Reset crop to restore the centered framing. The tool does not perform face detection or validate official photo requirements.",
+            "The tool detects faces locally and selects the largest one for auto-fit. Choose another detected face if needed, then use the horizontal and vertical sliders, zoom, and rotation to adjust the crop. Face detection locates faces but does not identify people or validate official photo requirements.",
+        },
+        {
+          question: "Can I change or remove the background?",
+          answer:
+            "Choose a transparent, preset-color, custom-color, or uploaded-image background. Use PNG to preserve transparency; JPEG needs a solid color or replacement image. Background removal runs on your device.",
+        },
+        {
+          question: "Why does portrait AI ask for consent?",
+          answer:
+            "MediaPipe processes your photo on your device but sends usage and performance metrics to Google. The tool asks for your consent before it runs; the photo itself is not sent.",
         },
       ]}
       howTo={[
         "Choose a photo and select the passport or visa size you need.",
-        "Adjust crop position, zoom, and rotation; the preview updates automatically.",
-        "Confirm the output dimensions and download the JPEG.",
+        "Review the detected face and background, then adjust the crop or replacement background.",
+        "Confirm the output dimensions and download the PNG or JPEG.",
       ]}
       title={tool.name}
       toolArea={<ImageProcessor mode="passport" />}

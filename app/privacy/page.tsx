@@ -28,7 +28,10 @@ export default function PrivacyPage() {
         Files you select for Handy Tools are processed in your browser and are
         not uploaded to our application. Image tools use your browser locally,
         and PDF tools use pdf-lib locally. Generated files are created on your
-        device for you to download.
+        device for you to download. Portrait detection and background removal
+        run on your device. They require your consent before running because
+        MediaPipe sends usage and performance metrics to Google; your selected
+        images are not sent.
       </p>
 
       <section className="mt-10 space-y-4">
@@ -37,10 +40,12 @@ export default function PrivacyPage() {
         </h2>
         <p className="text-sm leading-7 text-slate-600">
           The site does not send selected image or PDF contents to an
-          application server. As with any website, your hosting provider may
-          receive ordinary connection data when your browser requests pages and
-          assets, such as your IP address and browser information. This is
-          separate from the files you process.
+          application server or AI model provider. If you consent to portrait
+          AI, MediaPipe sends usage and performance metrics to Google, but not
+          the image being analyzed. As with any website, your hosting provider
+          and the model-file hosts may receive ordinary connection data when
+          your browser requests pages, app assets, or AI model files, such as
+          your IP address and browser information.
         </p>
       </section>
 
@@ -54,6 +59,30 @@ export default function PrivacyPage() {
           your browser&apos;s normal download behavior. Avoid using a shared
           device for sensitive files, and remove downloaded copies when you no
           longer need them.
+        </p>
+      </section>
+
+      <section className="mt-8 space-y-4">
+        <h2 className="text-xl font-semibold text-slate-900">
+          Third-party software
+        </h2>
+        <p className="text-sm leading-7 text-slate-600">
+          Portrait detection and segmentation use MediaPipe Tasks Vision,
+          licensed under Apache License 2.0.{" "}
+          <a
+            className="font-medium text-indigo-700 underline"
+            href={sitePath("/licenses/Apache-2.0.txt")}
+          >
+            View the license
+          </a>
+          {" and "}
+          <a
+            className="font-medium text-indigo-700 underline"
+            href={sitePath("/licenses/MediaPipe-Tasks-Vision-NOTICE.txt")}
+          >
+            third-party notices and privacy information
+          </a>
+          .
         </p>
       </section>
     </article>
