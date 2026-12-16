@@ -24,6 +24,13 @@ export const tools = [
       "Create and download a QR code for text, a link, or other short content.",
   },
   {
+    name: "QR Code Scanner",
+    slug: "qr-code-scanner",
+    category: "Utilities",
+    description:
+      "Scan a QR code with your camera or an image file and read its contents in your browser.",
+  },
+  {
     name: "Password Generator",
     slug: "password-generator",
     category: "Security",

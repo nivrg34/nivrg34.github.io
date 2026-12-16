@@ -25,8 +25,8 @@ export default function AgeCalculatorPage() {
       ]}
       howTo={[
         "Choose the date of birth.",
-        "Choose the date on which to calculate the age.",
-        "Select Calculate age to see the years, months, and days.",
+        "Choose a calculation date or select Today to use the current date.",
+        "The age updates automatically when either date changes.",
       ]}
       title={tool.name}
       toolArea={<AgeCalculator />}

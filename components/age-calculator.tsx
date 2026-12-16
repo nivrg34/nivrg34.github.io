@@ -3,6 +3,7 @@
 import { calculateAge } from "@/lib/age";
 import { CalculatorInput, CalculatorPanel } from "@/components/calculator-fields";
 import { ResultCard } from "@/components/result-card";
+import { Button } from "@/components/tool-controls";
 import {
   isDateInputValue,
   usePersistedInputs,
@@ -30,6 +31,15 @@ function formatAge({ years, months, days }: AgeResult): string {
     `${months} ${months === 1 ? "month" : "months"}`,
     `${days} ${days === 1 ? "day" : "days"}`,
   ].join(", ");
+}
+
+function getTodayDate(): string {
+  const today = new Date();
+  return [
+    String(today.getFullYear()).padStart(4, "0"),
+    String(today.getMonth() + 1).padStart(2, "0"),
+    String(today.getDate()).padStart(2, "0"),
+  ].join("-");
 }
 
 export function AgeCalculator() {
@@ -67,16 +77,30 @@ export function AgeCalculator() {
               type="date"
               value={inputs.birthDate}
             />
-            <CalculatorInput
-              error={dateError}
-              id="age-as-of-date"
-              label="Calculate age on"
-              onChange={(asOfDate) =>
-                setInputs((current) => ({ ...current, asOfDate }))
-              }
-              type="date"
-              value={inputs.asOfDate}
-            />
+            <div>
+              <CalculatorInput
+                error={dateError}
+                id="age-as-of-date"
+                label="Calculate age on"
+                onChange={(asOfDate) =>
+                  setInputs((current) => ({ ...current, asOfDate }))
+                }
+                type="date"
+                value={inputs.asOfDate}
+              />
+              <Button
+                className="mt-2"
+                onClick={() =>
+                  setInputs((current) => ({
+                    ...current,
+                    asOfDate: getTodayDate(),
+                  }))
+                }
+                variant="secondary"
+              >
+                Today
+              </Button>
+            </div>
           </div>
         </div>
       </CalculatorPanel>

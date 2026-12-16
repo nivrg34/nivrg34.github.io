@@ -20,6 +20,10 @@ test("tool search matches names, categories, and descriptions", () => {
     filterToolsByQuery(tools, "multi-page A4"),
     tools.filter((tool) => tool.slug === "images-to-pdf"),
   );
+  assert.deepEqual(
+    filterToolsByQuery(tools, "QR code scanner"),
+    tools.filter((tool) => tool.slug === "qr-code-scanner"),
+  );
 });
 
 test("tool search keeps all tools for an empty query and none for no match", () => {
