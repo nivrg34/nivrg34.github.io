@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { BrandMark } from "@/components/brand-mark";
 import { ThemePicker } from "@/components/theme-picker";
@@ -8,6 +9,7 @@ import { ToolLinks } from "@/components/tool-links";
 import { ToolSearch } from "@/components/tool-search";
 
 export function Header() {
+  const pathname = usePathname();
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -16,11 +18,13 @@ export function Header() {
       setIsScrolled(window.scrollY > 2);
     }
 
+    updateScrollState();
     window.addEventListener("scroll", updateScrollState, { passive: true });
     return () => window.removeEventListener("scroll", updateScrollState);
   }, []);
 
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
+  const showSearch = pathname !== "/" || isScrolled;
 
   return (
     <header
@@ -39,9 +43,11 @@ export function Header() {
           </span>
         </Link>
 
-        <div className="col-span-3 row-start-2 md:col-span-1 md:col-start-2 md:row-start-1">
-          <ToolSearch />
-        </div>
+        {showSearch ? (
+          <div className="col-span-3 row-start-2 md:col-span-1 md:col-start-2 md:row-start-1">
+            <ToolSearch />
+          </div>
+        ) : null}
 
         <div className="col-start-2 row-start-1 flex justify-end md:col-start-3">
           <ThemePicker />
