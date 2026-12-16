@@ -29,7 +29,13 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className="h-full antialiased" suppressHydrationWarning>
+    <html
+      lang="en"
+      className="h-full antialiased"
+      data-theme="ocean"
+      data-theme-preference="ocean"
+      suppressHydrationWarning
+    >
       <body className="flex min-h-full flex-col bg-canvas text-ink">
         <a
           className="skip-link fixed left-3 top-3 z-[100] -translate-y-20 rounded-control bg-accent px-4 py-3 font-semibold text-white shadow-lg focus-visible:translate-y-0"

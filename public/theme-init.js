@@ -1,6 +1,6 @@
 (function () {
   var themes = ["sage", "midnight", "ocean", "plum", "black", "white"];
-  var preference = "system";
+  var preference = "ocean";
   try {
     var storedPreference = localStorage.getItem("handy-tools-theme");
     if (storedPreference === "system" || themes.indexOf(storedPreference) !== -1) {
@@ -14,7 +14,7 @@
         : preference;
     document.documentElement.dataset.themePreference = preference;
   } catch {
-    document.documentElement.dataset.theme = "sage";
-    document.documentElement.dataset.themePreference = "system";
+    document.documentElement.dataset.theme = "ocean";
+    document.documentElement.dataset.themePreference = "ocean";
   }
 })();

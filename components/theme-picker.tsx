@@ -8,17 +8,17 @@ import {
 } from "react";
 
 const themes = [
+  "ocean",
   "system",
   "sage",
   "midnight",
-  "ocean",
   "plum",
   "black",
   "white",
 ] as const;
 type Theme = (typeof themes)[number];
 const storageKey = "handy-tools-theme";
-let activeTheme: Theme = "system";
+let activeTheme: Theme = "ocean";
 const subscribers = new Set<() => void>();
 
 const themeLabels: Record<Theme, string> = {
@@ -40,7 +40,7 @@ function getThemeSnapshot(): Theme {
 }
 
 function getServerThemeSnapshot(): Theme {
-  return "system";
+  return "ocean";
 }
 
 function subscribeToTheme(subscriber: () => void) {
@@ -66,7 +66,7 @@ function applyTheme(theme: Theme) {
 function syncThemeFromStorage() {
   try {
     const storedTheme = window.localStorage.getItem(storageKey);
-    activeTheme = isTheme(storedTheme) ? storedTheme : "system";
+    activeTheme = isTheme(storedTheme) ? storedTheme : "ocean";
   } catch (error) {
     console.error("Could not read the saved color theme.", error);
   }
