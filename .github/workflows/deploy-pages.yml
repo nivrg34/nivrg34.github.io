@@ -33,7 +33,6 @@ jobs:
         run: npm run build
         env:
           GITHUB_PAGES: "true"
-          NEXT_PUBLIC_BASE_PATH: /all-in-one-project
           NEXT_PUBLIC_SITE_URL: https://nivrg34.github.io
       - name: Disable Jekyll processing
         run: touch out/.nojekyll

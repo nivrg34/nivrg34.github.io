@@ -59,10 +59,11 @@ the current plan details before launch.
 ## GitHub Pages
 
 The `.github/workflows/deploy-pages.yml` workflow runs lint and tests, builds
-the static export with the repository subpath, and deploys it to GitHub Pages.
+the static export for the account-root site, and deploys it to GitHub Pages.
 Enable Pages for the repository under **Settings → Pages → Build and
 deployment → Source → GitHub Actions**. Each push to `main` then publishes the
-site at `https://nivrg34.github.io/all-in-one-project/`.
+site at `https://nivrg34.github.io/`. The repository must be named
+`nivrg34.github.io` for GitHub Pages to serve it at the account root.
 
 ## Clean URLs
 
