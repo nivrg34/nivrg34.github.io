@@ -12,8 +12,10 @@ export const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 export function sitePath(path: string): string {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const isFilePath = /\.[^/]+$/.test(normalizedPath);
   const trailingSlash =
     normalizedPath !== "/" &&
+    !isFilePath &&
     (basePath.length > 0 || process.env.GITHUB_PAGES === "true")
       ? "/"
       : "";

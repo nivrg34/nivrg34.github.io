@@ -5,6 +5,7 @@ import {
   getToolMetadata,
   tools,
 } from "../lib/tools.ts";
+import { sitePath } from "../lib/site-url.ts";
 
 test("tool search matches names, categories, and descriptions", () => {
   assert.deepEqual(
@@ -47,6 +48,7 @@ test("GitHub Pages tool metadata uses trailing-slash canonical URLs", () => {
     const metadata = getToolMetadata(tool);
     assert.equal(metadata.alternates.canonical, "/tools/pdf-merge/");
     assert.equal(metadata.openGraph.url, "/tools/pdf-merge/");
+    assert.equal(sitePath("/sitemap.xml"), "/sitemap.xml");
   } finally {
     if (previousValue === undefined) {
       delete process.env.GITHUB_PAGES;
