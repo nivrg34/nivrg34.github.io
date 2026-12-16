@@ -54,14 +54,22 @@ async function processImage(request) {
       width: sourceWidth,
       height: sourceHeight,
     };
+    let rotation = 0;
     if (request.operation === "passport") {
+      rotation = readRotation(request.rotation);
+      const zoom = readZoom(request.zoom) / 100;
+      const rotated = rotation === 90 || rotation === 270;
+      const cropSourceWidth = rotated ? sourceHeight : sourceWidth;
+      const cropSourceHeight = rotated ? sourceWidth : sourceHeight;
       crop = getCropRect(
-        sourceWidth,
-        sourceHeight,
+        cropSourceWidth,
+        cropSourceHeight,
         request.outputWidth / request.outputHeight,
         request.focalX / 100,
         request.focalY / 100,
+        zoom,
       );
+      crop = getSourceCropRect(crop, sourceWidth, sourceHeight, rotation);
     }
 
     let outputWidth = crop.width;
@@ -99,17 +107,33 @@ async function processImage(request) {
       context.fillStyle = "#ffffff";
       context.fillRect(0, 0, outputWidth, outputHeight);
     }
-    context.drawImage(
-      bitmap,
-      crop.x,
-      crop.y,
-      crop.width,
-      crop.height,
-      0,
-      0,
-      outputWidth,
-      outputHeight,
-    );
+    context.save();
+    try {
+      if (rotation === 90) {
+        context.translate(outputWidth, 0);
+        context.rotate(Math.PI / 2);
+      } else if (rotation === 180) {
+        context.translate(outputWidth, outputHeight);
+        context.rotate(Math.PI);
+      } else if (rotation === 270) {
+        context.translate(0, outputHeight);
+        context.rotate(-Math.PI / 2);
+      }
+      const swapped = rotation === 90 || rotation === 270;
+      context.drawImage(
+        bitmap,
+        crop.x,
+        crop.y,
+        crop.width,
+        crop.height,
+        0,
+        0,
+        swapped ? outputHeight : outputWidth,
+        swapped ? outputWidth : outputHeight,
+      );
+    } finally {
+      context.restore();
+    }
 
     const options = { type: request.format };
     if (request.format !== "image/png") {
@@ -143,17 +167,26 @@ async function processImage(request) {
   }
 }
 
-function getCropRect(sourceWidth, sourceHeight, aspectRatio, focalX, focalY) {
+function getCropRect(
+  sourceWidth,
+  sourceHeight,
+  aspectRatio,
+  focalX,
+  focalY,
+  zoom,
+) {
   if (!Number.isFinite(aspectRatio) || aspectRatio <= 0) {
     throw new Error("Choose a valid passport photo size.");
   }
   const widthAtFullHeight = sourceHeight * aspectRatio;
-  const cropWidth =
+  const baseCropWidth =
     widthAtFullHeight <= sourceWidth ? widthAtFullHeight : sourceWidth;
-  const cropHeight =
+  const baseCropHeight =
     widthAtFullHeight <= sourceWidth
       ? sourceHeight
       : sourceWidth / aspectRatio;
+  const cropWidth = baseCropWidth / zoom;
+  const cropHeight = baseCropHeight / zoom;
   const maxX = sourceWidth - cropWidth;
   const maxY = sourceHeight - cropHeight;
 
@@ -163,6 +196,50 @@ function getCropRect(sourceWidth, sourceHeight, aspectRatio, focalX, focalY) {
     width: cropWidth,
     height: cropHeight,
   };
+}
+
+function getSourceCropRect(crop, sourceWidth, sourceHeight, rotation) {
+  if (rotation === 90) {
+    return {
+      x: crop.y,
+      y: sourceHeight - crop.x - crop.width,
+      width: crop.height,
+      height: crop.width,
+    };
+  }
+  if (rotation === 180) {
+    return {
+      x: sourceWidth - crop.x - crop.width,
+      y: sourceHeight - crop.y - crop.height,
+      width: crop.width,
+      height: crop.height,
+    };
+  }
+  if (rotation === 270) {
+    return {
+      x: sourceWidth - crop.y - crop.height,
+      y: crop.x,
+      width: crop.height,
+      height: crop.width,
+    };
+  }
+  return crop;
+}
+
+function readRotation(value) {
+  const rotation = value === undefined ? 0 : Number(value);
+  if (![0, 90, 180, 270].includes(rotation)) {
+    throw new Error("Choose a rotation of 0, 90, 180, or 270 degrees.");
+  }
+  return rotation;
+}
+
+function readZoom(value) {
+  const zoom = value === undefined ? 100 : Number(value);
+  if (!Number.isInteger(zoom) || zoom < 100 || zoom > 300) {
+    throw new Error("Zoom must be a whole number between 100% and 300%.");
+  }
+  return zoom;
 }
 
 function clamp(value) {

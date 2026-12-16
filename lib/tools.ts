@@ -98,7 +98,7 @@ export const tools = [
     slug: "passport-photo-cropper",
     category: "Images",
     description:
-      "Crop a photo to common passport dimensions and adjust the crop position.",
+      "Crop passport photos to Nepal, international, US/Canada, China, or Brazil sizes, with zoom and rotation controls.",
   },
   {
     name: "PDF Merger",

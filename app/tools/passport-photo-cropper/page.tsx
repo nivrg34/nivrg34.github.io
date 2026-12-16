@@ -15,18 +15,18 @@ export default function PassportPhotoCropperPage() {
         {
           question: "Which photo sizes are available?",
           answer:
-            "Choose 35 x 45 mm (413 x 531 pixels) or 2 x 2 inches (600 x 600 pixels). Requirements can vary by country, so check the issuing authority's specifications.",
+            "Choose Nepal or international passport size (35 x 45 mm), US or Canada (2 x 2 inches), China visa (33 x 48 mm), or Brazil passport (50 x 70 mm). Pixel dimensions assume 300 pixels per inch for printing. Requirements vary, so confirm the exact specifications with the issuing authority.",
         },
         {
-          question: "Does the tool detect or position faces?",
+          question: "How can I adjust the crop?",
           answer:
-            "No. Use the horizontal and vertical controls to move the crop window. The tool does not perform face detection or validate official photo requirements.",
+            "Use the horizontal and vertical sliders to position the crop, zoom from 100% to 300%, and rotate left or right. Use Reset crop to restore the centered framing. The tool does not perform face detection or validate official photo requirements.",
         },
       ]}
       howTo={[
-        "Choose a photo and select the required passport-photo dimensions.",
-        "Adjust the horizontal and vertical crop position.",
-        "Crop the photo, compare file sizes and dimensions, then download.",
+        "Choose a photo and select the passport or visa size you need.",
+        "Adjust crop position, zoom, and rotation; the preview updates automatically.",
+        "Confirm the output dimensions and download the JPEG.",
       ]}
       title={tool.name}
       toolArea={<ImageProcessor mode="passport" />}

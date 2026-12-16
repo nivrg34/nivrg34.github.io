@@ -24,7 +24,13 @@ import {
 
 export type ImageToolMode = "compress" | "resize" | "convert" | "passport";
 type OutputFormat = "image/jpeg" | "image/png" | "image/webp";
-type PassportSize = "35x45" | "2x2";
+type PassportSize =
+  | "nepal-35x45"
+  | "35x45"
+  | "2x2"
+  | "china-33x48"
+  | "brazil-50x70";
+type Rotation = 0 | 90 | 180 | 270;
 
 type WorkerSuccess = {
   id: number;
@@ -56,6 +62,8 @@ type ImageSettings = {
   passportSize: PassportSize;
   focalX: number;
   focalY: number;
+  zoom?: number;
+  rotation?: Rotation;
 };
 
 const formatOptions: { value: OutputFormat; label: string }[] = [
@@ -71,16 +79,34 @@ const passportSizes: {
   height: number;
 }[] = [
   {
+    value: "nepal-35x45",
+    label: "Nepal passport — 35 x 45 mm (413 x 531 px)",
+    width: 413,
+    height: 531,
+  },
+  {
     value: "35x45",
-    label: "35 x 45 mm (413 x 531 px)",
+    label: "International passport — 35 x 45 mm (413 x 531 px)",
     width: 413,
     height: 531,
   },
   {
     value: "2x2",
-    label: "2 x 2 inches (600 x 600 px)",
+    label: "US / Canada passport — 2 x 2 in (600 x 600 px)",
     width: 600,
     height: 600,
+  },
+  {
+    value: "china-33x48",
+    label: "China visa — 33 x 48 mm (390 x 567 px)",
+    width: 390,
+    height: 567,
+  },
+  {
+    value: "brazil-50x70",
+    label: "Brazil passport — 50 x 70 mm (591 x 827 px)",
+    width: 591,
+    height: 827,
   },
 ];
 
@@ -140,7 +166,42 @@ function isOutputFormat(value: unknown): value is OutputFormat {
 }
 
 function isPassportSize(value: unknown): value is PassportSize {
-  return value === "35x45" || value === "2x2";
+  return (
+    value === "nepal-35x45" ||
+    value === "35x45" ||
+    value === "2x2" ||
+    value === "china-33x48" ||
+    value === "brazil-50x70"
+  );
+}
+
+function isRotation(value: unknown): value is Rotation {
+  return value === 0 || value === 90 || value === 180 || value === 270;
+}
+
+function rotatePhoto(rotation: Rotation, direction: "left" | "right"): Rotation {
+  if (direction === "right") {
+    switch (rotation) {
+      case 0:
+        return 90;
+      case 90:
+        return 180;
+      case 180:
+        return 270;
+      case 270:
+        return 0;
+    }
+  }
+  switch (rotation) {
+    case 0:
+      return 270;
+    case 90:
+      return 0;
+    case 180:
+      return 90;
+    case 270:
+      return 180;
+  }
 }
 
 function isImageSettings(value: unknown): value is ImageSettings {
@@ -171,7 +232,13 @@ function isImageSettings(value: unknown): value is ImageSettings {
     typeof value.focalY === "number" &&
     Number.isFinite(value.focalY) &&
     value.focalY >= 0 &&
-    value.focalY <= 100
+    value.focalY <= 100 &&
+    (!("zoom" in value) ||
+      (typeof value.zoom === "number" &&
+        Number.isInteger(value.zoom) &&
+        value.zoom >= 100 &&
+        value.zoom <= 300)) &&
+    (!("rotation" in value) || isRotation(value.rotation))
   );
 }
 
@@ -186,6 +253,7 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
       passportSize: "35x45",
       focalX: 50,
       focalY: 50,
+      ...(mode === "passport" ? { zoom: 100, rotation: 0 } : {}),
     }),
     [mode],
   );
@@ -194,8 +262,17 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
     initialSettings,
     isImageSettings,
   );
-  const { format, quality, maxWidth, maxHeight, passportSize, focalX, focalY } =
-    settings;
+  const {
+    format,
+    quality,
+    maxWidth,
+    maxHeight,
+    passportSize,
+    focalX,
+    focalY,
+    zoom = 100,
+    rotation = 0,
+  } = settings;
   const [sourcePreviewUrl, setSourcePreviewUrl] = useState<string | null>(null);
   const [sourcePreviewError, setSourcePreviewError] = useState(false);
   const [processed, setProcessed] = useState<ProcessedImage | null>(null);
@@ -357,6 +434,8 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
         outputHeight: passportPreset?.height,
         focalX,
         focalY,
+        zoom,
+        rotation,
       });
     } catch (caught) {
       setIsProcessing(false);
@@ -486,9 +565,49 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
                 value={passportSize}
               />
               <p className="text-sm leading-6 text-slate-500">
-                Adjust the crop window to position the subject. Face detection
-                is not performed.
+                Drag the crop sliders, zoom, and rotate to frame the photo.
+                Pixel sizes assume 300 pixels per inch for printing. Face
+                detection is not performed; check the issuing authority&apos;s
+                photo rules.
               </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  onClick={() =>
+                    updateSettings((current) => ({
+                      ...current,
+                      rotation: rotatePhoto(current.rotation ?? 0, "left"),
+                    }))
+                  }
+                  variant="secondary"
+                >
+                  Rotate left
+                </Button>
+                <Button
+                  onClick={() =>
+                    updateSettings((current) => ({
+                      ...current,
+                      rotation: rotatePhoto(current.rotation ?? 0, "right"),
+                    }))
+                  }
+                  variant="secondary"
+                >
+                  Rotate right
+                </Button>
+                <Button
+                  onClick={() =>
+                    updateSettings((current) => ({
+                      ...current,
+                      focalX: 50,
+                      focalY: 50,
+                      zoom: 100,
+                      rotation: 0,
+                    }))
+                  }
+                  variant="secondary"
+                >
+                  Reset crop
+                </Button>
+              </div>
               <label className="block text-sm font-medium text-slate-700">
                 Horizontal crop position: {focalX}%
                 <input
@@ -517,6 +636,24 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
                   value={focalY}
                 />
               </label>
+              <label className="block text-sm font-medium text-slate-700">
+                Zoom: {zoom}%
+                <input
+                  className="mt-2 block w-full accent-indigo-600"
+                  max={300}
+                  min={100}
+                  onChange={(event) => {
+                    const zoom = Number(event.currentTarget.value);
+                    updateSettings((current) => ({ ...current, zoom }));
+                  }}
+                  step={5}
+                  type="range"
+                  value={zoom}
+                />
+              </label>
+              <p className="text-sm text-slate-500">
+                Rotation: {rotation}°
+              </p>
             </div>
           ) : null}
 
@@ -649,7 +786,8 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
                 </figure>
               ) : mode === "passport" &&
                 sourcePreviewUrl &&
-                !sourcePreviewError ? (
+                !sourcePreviewError &&
+                rotation === 0 ? (
                 <figure>
                   <figcaption className="mb-2 text-sm font-semibold text-slate-800">
                     Live crop
@@ -666,7 +804,10 @@ export function ImageProcessor({ mode }: { mode: ImageToolMode }) {
                       fill
                       sizes="(max-width: 640px) 100vw, 40vw"
                       src={sourcePreviewUrl}
-                      style={{ objectPosition: `${focalX}% ${focalY}%` }}
+                      style={{
+                        objectPosition: `${focalX}% ${focalY}%`,
+                        transform: `scale(${zoom / 100})`,
+                      }}
                       unoptimized
                     />
                   </div>
